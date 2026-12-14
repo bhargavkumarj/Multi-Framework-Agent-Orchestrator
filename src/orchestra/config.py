@@ -1,14 +1,7 @@
-"""Every knob the run has, in one place.
+"""Models, paths and timeouts.
 
-Two models matter: the one the orchestrator (and its QA and art-director
-sub-agents) runs on, and the one shared by the five builder workers. The
-orchestrator passes ``WORKER_MODEL`` down to each worker through the environment,
-so one setting reaches every framework — including the TypeScript one, which
-never imports this file.
-
-The timeouts are not decoration. Every one of them is the answer to "what happens
-if this never returns?", and in a system that spawns subprocesses that spawn
-browsers, that question has to have an answer everywhere.
+``WORKER_MODEL`` reaches the workers through the environment, because the
+TypeScript one cannot import this file.
 """
 
 from __future__ import annotations
@@ -23,31 +16,24 @@ load_dotenv(override=True)
 PACKAGE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = PACKAGE_DIR.parent.parent
 
-#: Where the arcade is built, and where the shared board file lives.
+# the built games and the shared board file
 SITE_DIR = Path(os.environ.get("SITE_DIR", PROJECT_ROOT / "site")).resolve()
 BOARD_PATH = SITE_DIR / "board.sqlite"
 
-#: The ADK agent that leads the team, authors the look, and judges the games.
 ORCHESTRATOR_MODEL = os.environ.get("ORCHESTRATOR_MODEL", "gemini-3.5-flash")  # cheaper: gemini-3.1-flash-lite
-#: The model every builder worker runs on, whatever framework it is written in.
 WORKER_MODEL = os.environ.get("WORKER_MODEL", "gpt-5.5")  # cheaper: gpt-5.4-mini
 
-#: Bounds the outer loop. The happy path is roughly 15 calls; this stops a
-#: confused orchestrator from thrashing between test and relaunch forever.
+# a normal run takes about 15 calls
 MAX_ORCHESTRATOR_CALLS = int(os.environ.get("MAX_ORCHESTRATOR_CALLS", "80"))
-#: One QA agent's budget for judging one game. A quick check needs about five.
+# per game; a quick check takes about five
 MAX_QA_CALLS = int(os.environ.get("MAX_QA_CALLS", "25"))
 
-#: A worker still running after this is killed, along with its whole child tree,
-#: so a single hung framework cannot stall the run.
+# after this the worker and its child processes are killed
 WORKER_TIMEOUT_S = int(os.environ.get("WORKER_TIMEOUT_S", "300"))
-#: A browser QA wedged past this is abandoned and its game left as built.
 QA_TIMEOUT_S = int(os.environ.get("QA_TIMEOUT_S", "150"))
-#: Bounds MCP teardown, so a wedged browser cannot hang the run on the way out.
 CLOSE_TIMEOUT_S = int(os.environ.get("CLOSE_TIMEOUT_S", "10"))
 
-#: Run the QA browser without a window (CI, or when you do not want Chrome
-#: stealing focus five times).
+# run the QA browser without a window
 QA_HEADLESS = os.environ.get("QA_HEADLESS") == "1"
 
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")

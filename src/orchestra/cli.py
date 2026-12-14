@@ -7,10 +7,8 @@
     orchestra --no-open                build it, do not open a browser at the end
     orchestra doctor                   check the environment before spending anything
 
-Environment setup happens here, before any framework is imported, because two
-things have to be true at import time: ``BOARD_PATH`` must be set before
-``orchestra.core.board`` picks its file, and ``GOOGLE_GENAI_USE_VERTEXAI`` must be
-false before ADK decides which backend to use.
+``BOARD_PATH`` and ``GOOGLE_GENAI_USE_VERTEXAI`` are read at import time, so they are
+set before the other imports.
 """
 
 from __future__ import annotations
@@ -23,9 +21,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# The orchestrator prints its agents' own words, which can include characters
-# beyond the Windows console's default code page. Make stdout UTF-8 so an emoji in
-# a summary renders instead of crashing the run.
+# agents can print emoji, which crashes the default Windows console
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -41,7 +37,6 @@ from orchestra.orchestrator import catalog, loop, qa_agent  # noqa: E402
 
 
 def _doctor() -> int:
-    """What is installed, what is configured, and who would be on the team."""
     print("Orchestra environment check\n")
 
     ok = True
@@ -106,7 +101,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n{config.ORCHESTRATOR_MODEL} is leading the team. Watch the board fill in:\n")
     loop.run(args.language, workers, config.SITE_DIR, config.BOARD_PATH)
 
-    # A deterministic final pass, so a game the agent forgot to mention is still surfaced.
     print("\nFinal check:")
     for worker in workers:
         built = loop.is_built(config.SITE_DIR / worker["slug"])

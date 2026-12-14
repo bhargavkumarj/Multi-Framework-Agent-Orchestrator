@@ -1,15 +1,8 @@
 """The orchestrator: a Google ADK agent that runs the whole Week 5 team as a loop.
 
-The orchestrator is not a Python loop that calls the workers. It is itself an ADK
-agent, given a goal (build a language arcade with this team) and tools for the
-mechanical parts: author the shared look, kick off each framework's builder, wait
-for the team, play each finished game in a real browser to check it, and send a
-builder back once to fix a game that does not work. The agent owns the decisions;
-the tools own the mechanics.
-
-The whole run lives on one event loop. The launch and wait tools spawn workers with
-plain subprocess.Popen (no asyncio transports to outlive the loop), and the browser
-QA closes its MCP toolset in-loop, so there is no "event loop is closed" teardown.
+The agent decides what to do; its tools write the styles, launch workers, wait,
+test games in a browser and send a broken one back once. Workers start with
+subprocess.Popen rather than asyncio to avoid "event loop is closed" errors.
 """
 
 from __future__ import annotations
@@ -53,7 +46,7 @@ _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
 
 def _read_title(game_html: Path) -> str:
-    """The title the builder gave its game, read from game.html (empty if not found)."""
+    """The title from game.html, or an empty string."""
     try:
         match = _TITLE_RE.search(game_html.read_text(encoding="utf-8"))
     except OSError:
@@ -62,18 +55,15 @@ def _read_title(game_html: Path) -> str:
 
 
 def is_built(folder: Path) -> bool:
-    """True if all three game files exist in the folder and are non-empty."""
+    """True if all three game files exist and are not empty."""
     return all((folder / f).exists() and (folder / f).stat().st_size for f in GAME_FILES)
 
 
 def _launch(goal_id: int, worker: dict, board_path: Path) -> subprocess.Popen:
-    """Start one worker as a subprocess against the shared board.
+    """Start one worker as a subprocess.
 
-    stdout and stderr go to DEVNULL: a worker's framework banner would otherwise tear
-    the live board, and the worker only ever talks to us through the board. On POSIX,
-    start_new_session puts the worker and its uv/npx/MCP tree in their own session so a
-    timeout can stop the whole tree at once; on Windows the same job is done by
-    taskkill /T in _terminate, so no new group is needed at launch.
+    Output is discarded because it would break up the live board. On POSIX the worker
+    gets its own session, so a timeout can stop its child processes too.
     """
     argv = catalog.launch_argv(worker, goal_id, board_path)
     cwd = catalog.launch_cwd(worker)
@@ -85,9 +75,7 @@ def _launch(goal_id: int, worker: dict, board_path: Path) -> subprocess.Popen:
 
 
 def _terminate(proc: subprocess.Popen) -> None:
-    """Stop a worker and its uv/npx/MCP child tree (used only when a worker overruns its
-    timeout). On Windows taskkill /T kills the whole tree by pid; on POSIX a SIGTERM to
-    the process group does the same."""
+    """Stop a worker and all its child processes."""
     try:
         if sys.platform == "win32":
             subprocess.run(
@@ -102,8 +90,7 @@ def _terminate(proc: subprocess.Popen) -> None:
 
 
 class Team:
-    """The orchestrator's working state: the discovered workers and what has been
-    launched so far. The tools read and mutate this; the agent never sees it."""
+    """The discovered workers and what has been launched so far."""
 
     def __init__(self, language: str, workers: list[dict], site_dir: Path, board_path: Path) -> None:
         self.language = language
@@ -112,10 +99,10 @@ class Team:
         self.board_path = board_path
         self.by_key = {w["key"]: w for w in workers}
         self.by_slug = {w["slug"]: w for w in workers}
-        self.objectives: dict[str, str] = {}  # slug -> the objective the orchestrator assigned
-        self.registry: dict[int, dict] = {}  # goal id -> worker (with its objective), colours the live board
-        self.pending: list[subprocess.Popen] = []  # launched but not yet waited for
-        self.fixed: set[str] = set()  # slugs that have had their one fix
+        self.objectives: dict[str, str] = {}  # by slug
+        self.registry: dict[int, dict] = {}  # goal id -> worker
+        self.pending: list[subprocess.Popen] = []
+        self.fixed: set[str] = set()  # slugs already sent back once
 
     def _built(self, slug: str) -> bool:
         return is_built(self.site_dir / slug)
@@ -130,7 +117,7 @@ class Team:
         return "Team status:\n" + "\n".join(lines)
 
     def finished_games(self) -> list[dict]:
-        """The built games as [{label, slug}], each labelled by the title its builder gave it."""
+        """The built games as [{label, slug}]."""
         games = []
         for worker in self.workers:
             slug = worker["slug"]
@@ -142,7 +129,6 @@ class Team:
 
 
 def make_tools(team: Team) -> list:
-    """Build the orchestrator agent's tools as closures over the team state."""
 
     async def author_style() -> str:
         """Author the arcade's shared house style (common.css). Do this once, before
@@ -287,14 +273,9 @@ async def _run(team: Team) -> None:
                     if part.text and part.text.strip():
                         live_board.console.print(part.text.strip(), style="dim italic")
     except LlmCallsLimitExceededError:
-        # The orchestrator used its whole turn budget. Stop cleanly and let the safety
-        # net below finish the site; the games it did build are still on disk.
         print(f"\n  NOTE: the orchestrator reached its {_MAX_TURNS}-step budget; wrapping up with what is built.")
     except Exception as exc:
-        # A transient model or network error (a DNS blip, a 5xx from the API) on the
-        # orchestrator's own call would otherwise crash the whole run with a traceback.
-        # The games are already built on disk, so stop cleanly and let the safety net
-        # below finish the hub. The type is printed so a real fault is still visible.
+        # the games are already on disk, so _ensure_site can still finish the site
         print(f"\n  NOTE: the orchestrator stopped early after an error ({type(exc).__name__}); wrapping up with what is built.")
     finally:
         try:
@@ -304,8 +285,7 @@ async def _run(team: Team) -> None:
 
 
 def _ensure_site(team: Team) -> None:
-    """A non-LLM safety net so the site always has a look and a front door, even if the
-    orchestrator stopped before authoring them. Only fills in what is missing."""
+    """Write the template pages if the orchestrator stopped before creating them."""
     if not (team.site_dir / "common.css").exists():
         author_agent.write_template_style(team.site_dir)
     if not (team.site_dir / "index.html").exists():
@@ -314,7 +294,6 @@ def _ensure_site(team: Team) -> None:
 
 
 def run(language: str, workers: list[dict], site_dir: Path, board_path: Path) -> Team:
-    """Reset the shared board, then let the orchestrator agent build and check the arcade."""
     site_dir.mkdir(parents=True, exist_ok=True)
     board.reset_board()
     team = Team(language, workers, site_dir, board_path)

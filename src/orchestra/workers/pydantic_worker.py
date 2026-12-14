@@ -1,13 +1,7 @@
-"""Run the Pydantic AI worker against the board as a plain subprocess.
+"""The Pydantic AI worker.
 
-Run bare, it seeds and works its own Day 2 goal (read notes.txt, translate to
-Spanish, write spanish.txt): plan the steps on the board, read the file through the
-filesystem MCP server, translate, write the Spanish back, and tick each step off
-before closing the goal.
-
-Given a task id and a shared board path, the same worker joins the Day 5 agent loop
-instead: it points its board and file tools at the shared board and site, claims that
-one task, builds what the task asks, and exits, leaving the rest of the board alone.
+Run bare, it works its own Day 2 goal: translate notes.txt into spanish.txt. Given a
+task id and a board path, it joins the Day 5 agent loop and works that one task.
 
     uv run pydantic_worker.py                       # standalone Day 2 demo
     uv run pydantic_worker.py <taskId> <boardPath>  # Day 5: work one task on a shared board
@@ -20,8 +14,7 @@ import os
 import sys
 from pathlib import Path
 
-# Day 5 mode is "<taskId> <boardPath>". Read it before importing board, because the
-# board picks its file from BOARD_PATH at import. Run bare, none of this fires.
+# Day 5 mode. Read before importing board, which picks its file from BOARD_PATH at import.
 TASK_ID = int(sys.argv[1]) if len(sys.argv) > 2 else None
 if TASK_ID is not None:
     os.environ.setdefault("BOARD_PATH", sys.argv[2])
@@ -36,12 +29,9 @@ from orchestra.core import board  # noqa: E402
 load_dotenv(override=True)
 
 MODEL = f"openai-chat:{os.environ.get('WORKER_MODEL', 'gpt-5.4-mini')}"
-# Standalone-demo scratch space, one per framework so the four demos do not
-# overwrite each other. In team mode the work dir is the shared site instead.
 WORKSPACE = Path(__file__).resolve().parents[3] / "workspace" / "pydantic"
 GOAL = "Read notes.txt, translate its contents into natural Spanish, and write the Spanish to spanish.txt."
-# Where the file tools may write: this worker's own workspace when standalone, or
-# the shared site (the board file's folder) when working a Day 5 task.
+# its own workspace when standalone, the shared site for a Day 5 task
 WORK_DIR = WORKSPACE if TASK_ID is None else Path(sys.argv[2]).resolve().parent
 
 
@@ -79,12 +69,11 @@ filesystem = MCPToolset(
 
 
 def seed() -> int:
-    """Reset the board, clear any old output, and add the one goal."""
     board.reset_board()
     WORKSPACE.mkdir(parents=True, exist_ok=True)
     (WORKSPACE / "spanish.txt").unlink(missing_ok=True)
     goal_id = board.add_goal(GOAL)
-    board.claim_todo(goal_id)  # the worker picks up the goal: pending -> in_progress
+    board.claim_todo(goal_id)
     return goal_id
 
 
@@ -94,7 +83,7 @@ async def main() -> None:
         print(f"Seeded goal {goal_id}: {GOAL}\n")
         message = "Please work the pending goal on the board."
     else:
-        board.claim_todo(TASK_ID)  # light up this one task on the shared board
+        board.claim_todo(TASK_ID)
         message = (
             f"You have claimed task #{TASK_ID} on the shared board. Work only that task and its steps. "
             f"When the work is built and checked, mark task #{TASK_ID} itself done with complete_task, then stop."

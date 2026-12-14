@@ -1,13 +1,3 @@
-"""Tests for the shared board.
-
-The board is the coordination substrate: five agent processes, written in five
-frameworks, in three languages' worth of runtimes, read and write this one SQLite
-file concurrently. If the board is wrong, the whole team is wrong, and the
-failure looks like an LLM problem when it is a locking problem.
-
-These tests need no API key and call no model.
-"""
-
 from __future__ import annotations
 
 import os
@@ -45,7 +35,6 @@ def test_a_goal_gets_an_id_and_appears(fresh_board: Path) -> None:
 
 
 def test_steps_hang_off_their_goal(fresh_board: Path) -> None:
-    """parent_id is the entire hierarchy: None means goal, set means step."""
     goal_id = board.add_goal("Build a game", fresh_board)
     step_ids = [board.add_step(goal_id, f"Step {i}", fresh_board) for i in range(3)]
 
@@ -69,7 +58,6 @@ def test_completing_records_the_result(fresh_board: Path) -> None:
 
 
 def test_ordering_is_insertion_order(fresh_board: Path) -> None:
-    """The live board renders in this order, so it has to be stable."""
     ids = [board.add_goal(f"Goal {i}", fresh_board) for i in range(5)]
     assert [t["id"] for t in board.list_todos(fresh_board)] == ids
 
@@ -81,7 +69,6 @@ def test_reset_drops_previous_work(fresh_board: Path) -> None:
 
 
 def test_wal_mode_is_on(fresh_board: Path) -> None:
-    """WAL is what lets the orchestrator paint the board while five workers write."""
     conn = sqlite3.connect(fresh_board)
     try:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
@@ -90,7 +77,6 @@ def test_wal_mode_is_on(fresh_board: Path) -> None:
 
 
 def test_concurrent_writers_do_not_lose_work(fresh_board: Path) -> None:
-    """Five builders claiming and completing at once is the normal case, not the edge."""
     goal_ids = [board.add_goal(f"Goal {i}", fresh_board) for i in range(5)]
 
     def work(goal_id: int) -> None:

@@ -1,16 +1,6 @@
-"""The prompts the agent loop sends to its agents, kept out of the code.
+"""The prompts for the workers, the orchestrator and the QA agent."""
 
-Two kinds live here. The task text the orchestrator seeds for each worker, which
-says what one mini-game must be, and the prompts the ADK orchestrator agent uses
-to author the shared house style and the hub page. None of it is framework
-specific: a worker reads its task text off the shared board and builds from it,
-whichever framework that worker happens to be.
-"""
-
-# The orchestrator gives each worker a learning objective (it invents the objectives
-# itself); the worker invents the game. This task text is what the worker reads off
-# the board. It is goal focused on purpose: it names the objective and the bar the
-# game has to clear, and leaves the worker to design the game and how it plays.
+# what each worker reads off the board
 GAME_TASK = """\
 Invent and build a small, self-contained browser game that teaches this {language} learning objective: {objective}
 
@@ -25,11 +15,6 @@ You decide what the game is and how it plays. Make it genuinely fun and good loo
 As your final step, read your three files back through your file tools to confirm they exist and are complete before you mark the task done.
 """
 
-# The orchestrator itself is a Google ADK agent. This is its goal: lead the team of
-# framework workers to build the arcade, then play each game to check it and send a
-# builder back to fix anything broken. The team and the language are woven in. It is
-# goal focused and names the loop, but leaves the judgement (does this game work, who
-# to send back) to the agent.
 ORCHESTRATOR_PROMPT = """\
 You are the orchestrator of a team of AI agents, each built on a different framework. Together you are building a small web arcade that teaches {language}: a handful of mini-games the player works through.
 
@@ -49,8 +34,7 @@ You are the curriculum designer. You never write a game yourself; you decide wha
 Judge a game by playing it, not by assuming it works because it was built.
 """
 
-# The orchestrator authors the shared look and the hub page through its author_style
-# and build_hub tools. These are the prompts for those two creative jobs.
+# used by the author_style and build_hub tools
 CSS_PROMPT = """\
 You are the art director for a small web arcade that teaches {language}. Write a single CSS file, common.css, setting one cohesive, modern, good-looking house style the whole arcade shares.
 
@@ -72,9 +56,7 @@ You are building the landing page for a small web arcade that teaches {language}
 Output only the HTML document. No explanation, no markdown, no code fences.
 """
 
-# When the browser check finds a game that fails to load, the orchestrator drops one
-# fix task on the board naming the folder and the symptom, and relaunches that one
-# worker against it. One round only.
+# for a worker sent back to fix its game
 FIX_TASK = """\
 The {language} game you built in the folder "{slug}/" (teaching {objective}) does not work correctly: {symptom}
 

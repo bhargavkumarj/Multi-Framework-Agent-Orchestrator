@@ -1,11 +1,6 @@
-"""The live board: a rich.Live view of the shared board while the team works.
+"""Live view of the shared board, with each worker's items in its own colour.
 
-Each game is drawn in its owner's colour, with the steps that worker writes for
-itself indented beneath in the same colour. Done items are dimmed and struck
-through, the one in progress is bold, pending is plain. A small legend maps colour
-to framework. The colour comes from the orchestrator's registry (goal id -> worker),
-so the board schema and the workers stay untouched: a worker never needs to know
-its own colour.
+Done items are struck through and the one in progress is bold.
 """
 
 from __future__ import annotations
@@ -32,7 +27,6 @@ def _line(todo: dict, colour: str, label: str, indent: str = "") -> Text:
 
 
 def render(registry: dict[int, dict]) -> Group:
-    """Build the whole board as one renderable from the current board state."""
     todos = board.list_todos()
     children: dict[int | None, list[dict]] = {}
     for todo in todos:

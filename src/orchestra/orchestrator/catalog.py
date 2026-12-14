@@ -1,14 +1,7 @@
-"""The worker manifest: who is on the team, how to launch them, what colour they fly.
+"""The list of workers and how to launch them.
 
-Five builders, five frameworks, one shape. Each is an agent that reads a goal off
-the shared board, writes its own steps under it, works them with filesystem tools,
-and ticks them off. They differ only in idiom — that sameness is what lets a
-single orchestrator command all of them without knowing anything about any
-framework.
-
-Discovery is "is the file there", so a team is whatever is installed. Four Python
-workers ship in-tree; the Mastra one is TypeScript and only joins if its
-dependencies have been installed with npm.
+A worker is on the team if its file is there. The Mastra one also needs its npm
+dependencies installed.
 """
 
 from __future__ import annotations
@@ -71,17 +64,16 @@ WORKERS: list[dict] = [
 
 
 def _available(worker: dict) -> bool:
-    """Whether this worker can actually be launched right now."""
     if not worker["file"].exists():
         return False
     if worker["runner"] == "node":
-        # tsx runs from node_modules; without an npm install this worker cannot start.
+        # tsx runs from node_modules
         return (TS_WORKERS / "node_modules").exists() and bool(shutil.which("npx"))
     return True
 
 
 def discover(skip: tuple[str, ...] = ()) -> list[dict]:
-    """The launchable workers, minus any skipped by key, each with its slug set."""
+    """The launchable workers, minus any skipped by key."""
     return [
         {**worker, "slug": worker["key"]}
         for worker in WORKERS
@@ -90,15 +82,10 @@ def discover(skip: tuple[str, ...] = ()) -> list[dict]:
 
 
 def launch_argv(worker: dict, task_id: int, board_path: Path) -> list[str]:
-    """The subprocess argv that runs one worker against the shared board.
+    """The command that runs one worker.
 
-    Python workers go through ``sys.executable -m``, which guarantees the child
-    shares this interpreter and virtualenv — the alternative, a bare ``uv run``,
-    can silently resolve to a different environment, and a worker that dies on
-    import looks identical to a worker that produced nothing.
-
-    ``npx`` is resolved with ``shutil.which`` first because on Windows it is a
-    ``.cmd`` shim and ``subprocess.Popen`` does not consult ``PATHEXT``.
+    ``sys.executable -m`` keeps the worker in this virtualenv. ``npx`` needs
+    ``shutil.which`` because it is a ``.cmd`` file on Windows.
     """
     if worker["runner"] == "python":
         return [sys.executable, "-m", worker["module"], str(task_id), str(board_path)]
@@ -106,5 +93,4 @@ def launch_argv(worker: dict, task_id: int, board_path: Path) -> list[str]:
 
 
 def launch_cwd(worker: dict) -> str:
-    """Where to start the worker's process."""
     return str(PROJECT_ROOT if worker["runner"] == "python" else TS_WORKERS)

@@ -1,10 +1,6 @@
-"""The art director: the orchestrator's tools for the creative, page-authoring work.
+"""Writes the shared common.css and the index.html home page.
 
-Two jobs, each a single ADK LlmAgent turn. author_style writes the shared look
-(common.css) up front; build_hub writes the themed home page (index.html) at the
-end, once it knows the games the team actually invented. If a call fails or comes
-back empty, a plain built-in template is written instead, so the site is never left
-without a look or a front door on camera.
+Falls back to a plain built-in template if the model call fails or comes back empty.
 """
 
 from __future__ import annotations
@@ -24,11 +20,6 @@ _APP = "agent_loop"
 
 
 async def author_style(language: str, site_dir) -> None:
-    """Write the shared common.css, authored by ADK, templated on failure.
-
-    Async so the orchestrator agent can call it as a tool on its own event loop,
-    rather than spinning up a second one.
-    """
     site_dir.mkdir(parents=True, exist_ok=True)
     css = await _safe(prompts.CSS_PROMPT.format(language=language))
     css_ok = len(css) > 40
@@ -41,10 +32,7 @@ async def author_style(language: str, site_dir) -> None:
 
 
 async def build_hub(language: str, games: list[dict], site_dir) -> None:
-    """Write the themed index.html linking each finished game, templated on failure.
-
-    games is a list of {"label", "slug"}: the title to show and the folder to link.
-    """
+    """games is a list of {"label", "slug"}."""
     site_dir.mkdir(parents=True, exist_ok=True)
     links = "; ".join(f'"{g["label"]}" at {g["slug"]}/game.html' for g in games)
     hub = await _safe(prompts.HUB_PROMPT.format(language=language, links=links))
@@ -65,7 +53,7 @@ async def _safe(prompt: str) -> str:
 
 
 async def _ask(prompt: str) -> str:
-    """Run one stateless ADK agent turn and return its text, stripped of code fences."""
+    """Run one ADK agent turn and return its text, without code fences."""
     agent = LlmAgent(
         name="art_director",
         model=config.ORCHESTRATOR_MODEL,
@@ -82,9 +70,7 @@ async def _ask(prompt: str) -> str:
                 parts.extend(p.text for p in event.content.parts if p.text)
         return _strip_fences("".join(parts))
     finally:
-        # Close the runner inside the loop. google-genai's client teardown otherwise
-        # raises a harmless AttributeError on aclose during GC; closing here and
-        # letting that quirk go quietly keeps the console clean.
+        # google-genai raises a harmless AttributeError later if this is left open
         try:
             await runner.close()
         except Exception:
@@ -92,13 +78,11 @@ async def _ask(prompt: str) -> str:
 
 
 def write_template_style(site_dir) -> None:
-    """Write the built-in common.css without an LLM call (a safety net for the run)."""
     site_dir.mkdir(parents=True, exist_ok=True)
     (site_dir / "common.css").write_text(_template_css(), encoding="utf-8")
 
 
 def write_template_hub(language: str, games: list[dict], site_dir) -> None:
-    """Write the built-in index.html without an LLM call (a safety net for the run)."""
     site_dir.mkdir(parents=True, exist_ok=True)
     (site_dir / "index.html").write_text(_template_hub(language, games), encoding="utf-8")
 

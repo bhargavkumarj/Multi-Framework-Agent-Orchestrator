@@ -1,15 +1,8 @@
-"""The QA tester: the ADK orchestrator plays its team's games to judge them.
+"""The QA tester: an ADK agent that plays each finished game in Chrome and judges it.
 
-Equipped with the Playwright MCP browser server, a single ADK agent opens each
-finished game, plays it, watches the console, and reports which work and which are
-broken. This is the capstone's lesson in miniature: give an agent a goal and a way
-to check its own success, here a real browser, and let it evaluate the work itself.
-The agent's verdicts drive the one bounded fix round.
-
-The browser comes through the Playwright MCP server (npx @playwright/mcp) driving
-the system Chrome, the same kind of browser-over-MCP the Sidekick used in Week 4.
-If the MCP server or Chrome is unavailable, we fall back to a plain file check and
-still open the finished site.
+This is the capstone's lesson in miniature: give an agent a goal and a way to check
+its own success. It uses the Playwright MCP server, the same kind of
+browser-over-MCP the Sidekick used in Week 4.
 """
 
 from __future__ import annotations
@@ -40,12 +33,10 @@ _CLOSE_TIMEOUT = config.CLOSE_TIMEOUT_S
 
 
 async def judge_game(language: str, objective: str, uri: str) -> dict | None:
-    """Play one game with a fresh, bounded QA sub-agent and return {"works", "note"}.
+    """Play one game and return {"works", "note"}, or None if the browser is unavailable.
 
-    The orchestrator agent calls this as its test_game tool. A new short-lived agent
-    per game keeps each browser session and context small and bounded, so a single
-    confusing game cannot run the check away to the call cap. Returns None if the game
-    could not be reached at all (no MCP server or no Chrome)."""
+    Each game gets a new agent, which keeps the context small.
+    """
     verdict: dict = {}
 
     def report_game(works: bool, note: str) -> dict:
@@ -71,7 +62,7 @@ async def judge_game(language: str, objective: str, uri: str) -> dict | None:
     browser = McpToolset(
         connection_params=StdioConnectionParams(
             server_params=StdioServerParameters(command="npx", args=args),
-            timeout=30.0,  # the browser's first call can take longer than the 5s default to cold-start
+            timeout=30.0,  # the default 5s is too short for a cold start
         ),
         errlog=subprocess.DEVNULL,
     )
@@ -95,27 +86,20 @@ async def judge_game(language: str, objective: str, uri: str) -> dict | None:
             ):
                 pass
         except LlmCallsLimitExceededError:
-            # The agent used its whole budget without reporting. It was clearly able to
-            # keep interacting with the game, so the game loads and responds: treat it
-            # as working rather than firing a spurious fix round.
+            # it kept playing until the budget ran out, so the game does load and respond
             verdict.setdefault("works", True)
             verdict.setdefault("note", "Played it for the full check budget and it stayed responsive.")
         return verdict or None
     finally:
-        # Close the MCP toolset (and so the npx browser subprocess) inside the loop,
-        # before it ends, or its transport's __del__ fires later on a closed loop. Bound
-        # each close, so if the caller gives up on a slow check and cancels this game, a
-        # wedged browser cannot hang the teardown and freeze the run.
+        # close inside the loop, with a timeout in case the browser is stuck
         for close in (browser.close, runner.close):
             try:
                 await asyncio.wait_for(close(), timeout=_CLOSE_TIMEOUT)
             except Exception:
                 pass
-        # Let the subprocess transport's close callbacks drain while the loop is still
-        # alive, so nothing is left for __del__ to clean up after the loop has closed.
+        # give the subprocess close callbacks time to run before the loop ends
         await asyncio.sleep(0.1)
 
 
 def open_site(index_path: Path) -> None:
-    """Open the finished arcade in the default browser for the player."""
     webbrowser.open(index_path.resolve().as_uri())

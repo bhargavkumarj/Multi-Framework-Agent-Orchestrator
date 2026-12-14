@@ -153,8 +153,6 @@ complete.
 
 ## 5. Agent-driven evaluation
 
-This is the part worth the most in an interview.
-
 ```
 orchestrator ──test_game(slug)──► fresh QA LlmAgent
                                     ├── Playwright MCP toolset  ──► real Chrome
@@ -209,8 +207,7 @@ never return. Each has an explicit answer:
 The last two are the ones I would point at. `LlmCallsLimitExceededError` and any
 transient model error are caught, and `_ensure_site()` then writes whatever is
 missing from plain templates. **The run always produces a playable arcade**, even
-if the agent leading it stopped early. Graceful degradation is not an
-afterthought bolted on; it is why the demo never fails on camera.
+if the agent leading it stopped early.
 
 ---
 
